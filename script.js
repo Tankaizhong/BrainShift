@@ -13,8 +13,8 @@
     cx: 0,
     cy: 0,
     angle: 0,
-    speed: prefersReducedMotion ? 0.90 : 1.65, // rad/sec (~3.8s per revolution)
-    tiltDeg: 22,
+    speed: prefersReducedMotion ? 0.65 : 1.20, // rad/sec (~5.2s per revolution)
+    tiltDeg: 19,
     count: 5200,
     running: true,
     rafId: null,
@@ -274,17 +274,25 @@
     return w - state.angle;
   }
 
+  // Constant-arc-length longitude offset so tail cap and arrowhead shoulders stay
+  // perpendicular to the arrow centerline instead of skewing like a trapezoid on the sphere.
+  function arrowLon(u, lat, halfLen) {
+    return (u * halfLen) / Math.max(0.35, Math.cos(lat));
+  }
+
   // Collect contiguous u intervals inside [-1, 1] where ANY part of the arrow cross-section
   // (top or bottom latitude) lies on the requested camera-space side (front z2>=0 / back z2<0).
-  function getVisibleSpan(centerLat, halfArc, isBack) {
+  function getVisibleSpan(centerLat, halfLen, isBack) {
     const checkCount = 120;
     let uMin = null;
     let uMax = null;
     for (let i = 0; i <= checkCount; i++) {
       const u = -1 + 2 * (i / checkCount);
       const h = arrowHalfLat(u);
-      const topZ = projectSurfacePoint(centerLat - h, u * halfArc).z;
-      const botZ = projectSurfacePoint(centerLat + h, u * halfArc).z;
+      const latT = centerLat - h;
+      const latB = centerLat + h;
+      const topZ = projectSurfacePoint(latT, arrowLon(u, latT, halfLen)).z;
+      const botZ = projectSurfacePoint(latB, arrowLon(u, latB, halfLen)).z;
       const visible = isBack ? (topZ < 0 || botZ < 0) : (topZ >= 0 || botZ >= 0);
       if (visible) {
         if (uMin === null) uMin = u;
@@ -300,17 +308,15 @@
   // so the arrow hugs the outer cyan contour seamlessly with ZERO fold or misalignment!
   function drawRotatingArrow(side) {
     const R = state.radius;
-    const centerLat = 0.45;
-    const halfArc = 0.34;
+    const centerLat = 0.44;
+    const halfLen = 0.27;
     const neckU = 0.28;
     const isBack = side === 'back';
-    const span = getVisibleSpan(centerLat, halfArc, isBack);
+    const span = getVisibleSpan(centerLat, halfLen, isBack);
     if (!span) return;
 
     const [uStart, uEnd] = span;
-    const tailPt = projectSurfacePoint(centerLat, -halfArc);
-    const tipPt = projectSurfacePoint(centerLat, halfArc);
-    const opacity = isBack ? 0.80 : 0.92;
+    const opacity = isBack ? 0.90 : 0.96;
 
     // Sample densely across [uStart, uEnd], duplicating neckU for crisp arrowhead shoulder
     const us = [uStart];
@@ -332,9 +338,8 @@
       const h = arrowHalfLat(u);
       const latT = centerLat - h;
       const latB = centerLat + h;
-      const rawLon = u * halfArc;
-      const lonT = clampLonToSide(latT, rawLon, isBack);
-      const lonB = clampLonToSide(latB, rawLon, isBack);
+      const lonT = clampLonToSide(latT, arrowLon(u, latT, halfLen), isBack);
+      const lonB = clampLonToSide(latB, arrowLon(u, latB, halfLen), isBack);
       topPts.push(projectSurfacePoint(latT, lonT));
       botPts.push(projectSurfacePoint(latB, lonB));
     }
@@ -354,13 +359,9 @@
     }
     ctx.closePath();
 
-    ctx.shadowColor = isBack ? 'rgba(255, 200, 68, 0.72)' : 'rgba(255, 206, 76, 0.90)';
-    ctx.shadowBlur = Math.max(12, R * (isBack ? 0.08 : 0.105));
-    const fillGrad = ctx.createLinearGradient(tailPt.x, tailPt.y, tipPt.x, tipPt.y);
-    fillGrad.addColorStop(0, `rgba(255, 220, 108, ${(0.52 * opacity).toFixed(3)})`);
-    fillGrad.addColorStop(0.55, `rgba(255, 228, 128, ${(0.76 * opacity).toFixed(3)})`);
-    fillGrad.addColorStop(1, `rgba(255, 238, 160, ${(0.92 * opacity).toFixed(3)})`);
-    ctx.fillStyle = fillGrad;
+    ctx.shadowColor = isBack ? 'rgba(255, 218, 96, 0.78)' : 'rgba(255, 222, 102, 0.92)';
+    ctx.shadowBlur = Math.max(12, R * (isBack ? 0.085 : 0.11));
+    ctx.fillStyle = `rgba(255, 227, 117, ${opacity})`;
     ctx.fill();
 
     ctx.restore();
